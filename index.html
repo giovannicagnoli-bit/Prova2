@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f0e6">
+<title>CicloGuida</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f3f0e6;--fg:#1f2a1c;--mut:#5c6753;--pri:#2f5d34;--pri2:#e4ead2;--card:#fffdf6;--line:#c9d3b6;--earth:#7a5a3a;--err:#b4492f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:400}
+body{padding:max(14px,env(safe-area-inset-top)) 14px max(24px,env(safe-area-inset-bottom));max-width:640px;margin:0 auto;font-size:20px;line-height:1.45}
+h1{font-size:28px;font-weight:500;margin:4px 0 12px;color:var(--pri);letter-spacing:.2px}
+.lbl{font-size:15px;color:var(--mut);letter-spacing:.6px;text-transform:uppercase;font-weight:400}
+.pos{border:2px solid var(--line);border-radius:20px;padding:16px;background:var(--card)}
+.coords{display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 4px}
+.coords div{flex:1 1 140px}
+.coords b{display:block;font-size:30px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--fg)}
+.meta{font-size:16px;color:var(--mut);min-height:22px}
+button{font:inherit;font-weight:500;border:0;border-radius:18px;min-height:68px;width:100%;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
+.btn-main{background:var(--pri);color:#fff;font-size:23px;margin-top:12px}
+.btn-main:active{background:#244a29}
+.btn-main:disabled{opacity:.6}
+.opts{margin:16px 0 0}
+.seg{display:flex;gap:8px;margin:6px 0 14px}
+.seg button{min-height:60px;font-size:22px;background:var(--card);color:var(--fg);border:2px solid var(--line);border-radius:16px}
+.seg button[aria-pressed=true]{background:var(--pri);color:#fff;border-color:var(--pri)}
+#map{height:280px;border:2px solid var(--line);border-radius:20px;margin:12px 0;background:#dfe6d0;overflow:hidden}
+.status{margin:14px 0;padding:12px 14px;border-radius:14px;font-size:19px;background:var(--pri2);color:var(--fg)}
+.status.err{background:#f6e1d9;color:var(--err)}
+.status:empty{display:none}
+.card{border:2px solid var(--line);border-radius:20px;padding:16px;margin:16px 0;background:var(--card);scroll-margin-top:10px}
+.card.flash{border-color:var(--pri);box-shadow:0 0 0 4px rgba(47,93,52,.3)}
+.card h2{font-size:25px;font-weight:500;margin:0 0 8px;line-height:1.25;display:flex;gap:12px;align-items:flex-start;color:var(--fg)}
+.num{flex:none;background:var(--pri);color:#fff;border-radius:50%;width:38px;height:38px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:500}
+.dist{display:inline-block;background:var(--pri2);color:var(--pri);font-weight:500;border-radius:12px;padding:3px 14px;font-size:20px;margin-bottom:6px}
+.card p{margin:8px 0 14px;font-size:19px;color:#2c3828}
+.row{display:flex;gap:8px}
+.btn-listen{background:var(--pri);color:#fff;font-size:23px}
+.btn-listen.on{background:var(--err)}
+.btn-map{background:transparent;color:var(--pri);border:2px solid var(--pri);font-size:20px;flex:0 0 38%}
+.link{display:block;margin-top:12px;color:var(--earth);font-size:17px}
+.pin{width:36px;height:36px;border-radius:50%;background:var(--pri);color:#fff;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);font:500 19px/30px "Inter",system-ui,sans-serif;text-align:center}
+.me{width:22px;height:22px;border-radius:50%;background:#2d7fb8;border:4px solid #fff;box-shadow:0 0 0 3px rgba(45,127,184,.4)}
+.foot{font-size:14px;color:var(--mut);margin-top:20px}
+</style>
+</head>
+<body>
+<h1>🌿 CicloGuida</h1>
+
+<section class="pos" aria-live="polite">
+  <div class="lbl">La tua posizione</div>
+  <div class="coords">
+    <div><span class="lbl">Latitudine</span><b id="lat">—</b></div>
+    <div><span class="lbl">Longitudine</span><b id="lon">—</b></div>
+  </div>
+  <div class="meta" id="meta">Posizione non ancora rilevata</div>
+  <button class="btn-main" id="refresh">📍 Aggiorna Posizione</button>
+</section>
+
+<div class="opts">
+  <div class="lbl">Raggio di ricerca</div>
+  <div class="seg" id="segRadius"></div>
+  <div class="lbl">Numero di luoghi</div>
+  <div class="seg" id="segCount"></div>
+</div>
+
+<div id="map" aria-label="Mappa"></div>
+<div class="status" id="status" role="status"></div>
+<main id="results"></main>
+
+<p class="foot">Dati: Wikipedia in italiano · Mappa: OpenStreetMap · Voce: sintesi vocale del browser.</p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var btn=$('refresh'),statusEl=$('status'),results=$('results');
+  var synth=window.speechSynthesis,currentBtn=null,voice=null;
+  var RADII=[1000,3000,5000,10000],COUNTS=[3,5,10];
+  var cfg={r:5000,n:5},pos=null,map=null,layer=null,markers=[];
+  try{var s=JSON.parse(localStorage.getItem('cg')||'{}');if(RADII.indexOf(s.r)>-1)cfg.r=s.r;if(COUNTS.indexOf(s.n)>-1)cfg.n=s.n}catch(e){}
+  function save(){try{localStorage.setItem('cg',JSON.stringify(cfg))}catch(e){}}
+  function setStatus(m,err){statusEl.textContent=m||'';statusEl.className='status'+(err?' err':'')}
+
+  /* ---------- Opzioni ---------- */
+  function seg(el,vals,key,fmt){
+    el.innerHTML='';
+    vals.forEach(function(v){
+      var b=document.createElement('button');b.textContent=fmt(v);
+      b.setAttribute('aria-pressed',cfg[key]===v);
+      b.addEventListener('click',function(){
+        cfg[key]=v;save();
+        [].forEach.call(el.children,function(x){x.setAttribute('aria-pressed','false')});
+        b.setAttribute('aria-pressed','true');
+        if(pos)search();
+      });
+      el.appendChild(b);
+    });
+  }
+  seg($('segRadius'),RADII,'r',function(v){return v/1000+' km'});
+  seg($('segCount'),COUNTS,'n',function(v){return v});
+
+  /* ---------- Mappa ---------- */
+  function initMap(){
+    if(map||typeof L==='undefined')return;
+    map=L.map('map',{zoomControl:true}).setView([42.5,12.5],6);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+    layer=L.layerGroup().addTo(map);
+  }
+  function drawMap(places){
+    if(!map)return;
+    layer.clearLayers();markers=[];
+    var pts=[[pos.lat,pos.lon]];
+    L.circle([pos.lat,pos.lon],{radius:cfg.r,color:'#2f5d34',weight:2,fillOpacity:.05}).addTo(layer);
+    L.marker([pos.lat,pos.lon],{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[22,22]}),zIndexOffset:1000}).addTo(layer);
+    places.forEach(function(p,i){
+      if(p.lat==null)return;
+      var m=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:'<div class="pin">'+(i+1)+'</div>',iconSize:[36,36],iconAnchor:[18,18]})}).addTo(layer);
+      m.on('click',function(){
+        var c=$('card'+i);c.scrollIntoView({behavior:'smooth',block:'start'});
+        c.classList.add('flash');setTimeout(function(){c.classList.remove('flash')},1800);
+      });
+      markers[i]=m;pts.push([p.lat,p.lon]);
+    });
+    map.invalidateSize();
+    map.fitBounds(pts,{padding:[30,30],maxZoom:16});
+  }
+
+  /* ---------- Voce ---------- */
+  function pickVoice(){
+    if(!synth)return;
+    var v=synth.getVoices().filter(function(x){return /^it/i.test(x.lang)});
+    voice=v.find(function(x){return x.localService})||v[0]||null;
+  }
+  if(synth){pickVoice();synth.onvoiceschanged=pickVoice}
+  function stopSpeech(){
+    if(synth)synth.cancel();
+    if(currentBtn){currentBtn.textContent='🔊 Ascolta';currentBtn.classList.remove('on');currentBtn=null}
+  }
+  function chunks(t){
+    var parts=t.replace(/\s+/g,' ').match(/[^.!?;]+[.!?;]?/g)||[t],out=[],cur='';
+    parts.forEach(function(s){if((cur+s).length>180&&cur){out.push(cur.trim());cur=s}else cur+=s});
+    if(cur.trim())out.push(cur.trim());return out;
+  }
+  function speak(title,text,b){
+    if(!synth){setStatus('Il tuo browser non supporta la sintesi vocale.',true);return}
+    if(currentBtn===b){stopSpeech();return}
+    stopSpeech();currentBtn=b;b.textContent='⏹ Ferma';b.classList.add('on');
+    var q=chunks(title+'. '+text),i=0;
+    (function next(){
+      if(currentBtn!==b)return;
+      if(i>=q.length){stopSpeech();return}
+      var u=new SpeechSynthesisUtterance(q[i++]);
+      u.lang='it-IT';if(voice)u.voice=voice;u.onend=next;
+      u.onerror=function(e){if(e.error!=='canceled'&&e.error!=='interrupted')setStatus('Errore sintesi vocale.',true);stopSpeech()};
+      synth.speak(u);
+    })();
+  }
+
+  /* ---------- Utilità ---------- */
+  function hav(a,b,c,d){
+    var R=6371000,r=Math.PI/180,x=Math.sin((c-a)*r/2),y=Math.sin((d-b)*r/2);
+    return 2*R*Math.asin(Math.sqrt(x*x+Math.cos(a*r)*Math.cos(c*r)*y*y));
+  }
+  function fmtDist(m){return m<1000?Math.round(m)+' m':(m/1000).toFixed(m<10000?1:0).replace('.',',')+' km'}
+  function short(t,n){
+    if(t.length<=n)return t;
+    var cut=t.slice(0,n),i=Math.max(cut.lastIndexOf('. '),cut.lastIndexOf(' '));
+    return cut.slice(0,i>n*.5?i:n).replace(/[,;:]$/,'')+'…';
+  }
+
+  /* ---------- Wikipedia ---------- */
+  function fetchPlaces(lat,lon){
+    var url='https://it.wikipedia.org/w/api.php?action=query&format=json&origin=*'
+      +'&generator=geosearch&ggscoord='+lat+'%7C'+lon+'&ggsradius='+cfg.r+'&ggslimit='+cfg.n+'&ggsnamespace=0'
+      +'&prop=extracts%7Ccoordinates&exintro=1&explaintext=1&exlimit=max&colimit=max';
+    return fetch(url).then(function(r){if(!r.ok)throw new Error('http');return r.json()}).then(function(j){
+      var pages=j.query?Object.keys(j.query.pages).map(function(k){return j.query.pages[k]}):[];
+      return pages.map(function(p){
+        var c=p.coordinates&&p.coordinates[0];
+        return{title:p.title,extract:(p.extract||'').trim(),pageid:p.pageid,
+          lat:c?c.lat:null,lon:c?c.lon:null,dist:c?hav(lat,lon,c.lat,c.lon):Infinity};
+      }).sort(function(a,b){return a.dist-b.dist});
+    });
+  }
+
+  function render(places){
+    results.innerHTML='';
+    if(!places.length){setStatus('Nessun luogo trovato entro '+cfg.r/1000+' km. Prova ad aumentare il raggio.');drawMap([]);return}
+    setStatus('');
+    places.forEach(function(p,i){
+      var card=document.createElement('article');card.className='card';card.id='card'+i;
+      var h=document.createElement('h2');
+      var n=document.createElement('span');n.className='num';n.textContent=i+1;
+      var t=document.createElement('span');t.textContent=p.title;h.append(n,t);
+      var d=document.createElement('div');d.className='dist';d.textContent='📏 '+(isFinite(p.dist)?fmtDist(p.dist):'distanza n.d.');
+      var para=document.createElement('p');
+      var full=p.extract||'Nessuna descrizione disponibile per questo luogo.';
+      para.textContent=short(full,420);
+      var row=document.createElement('div');row.className='row';
+      var b=document.createElement('button');b.className='btn-listen';b.textContent='🔊 Ascolta';
+      var spoken=short(full,1600);
+      b.addEventListener('click',function(){speak(p.title,spoken,b)});
+      row.appendChild(b);
+      if(map&&p.lat!=null){
+        var mb=document.createElement('button');mb.className='btn-map';mb.textContent='🗺 Mappa';
+        mb.addEventListener('click',function(){
+          $('map').scrollIntoView({behavior:'smooth',block:'center'});
+          map.setView([p.lat,p.lon],16);
+        });
+        row.appendChild(mb);
+      }
+      var a=document.createElement('a');a.className='link';a.target='_blank';a.rel='noopener';
+      a.href='https://it.wikipedia.org/?curid='+p.pageid;a.textContent='Leggi su Wikipedia ›';
+      card.append(h,d,para,row,a);results.appendChild(card);
+    });
+    drawMap(places);
+  }
+
+  function search(){
+    stopSpeech();setStatus('Cerco i luoghi vicini su Wikipedia…');
+    fetchPlaces(pos.lat,pos.lon).then(render).catch(function(){
+      setStatus('Impossibile contattare Wikipedia. Controlla la connessione e riprova.',true);
+    }).then(function(){btn.disabled=false;btn.textContent='📍 Aggiorna Posizione'});
+  }
+
+  /* ---------- GPS ---------- */
+  function update(){
+    stopSpeech();
+    if(!navigator.geolocation){setStatus('Questo dispositivo non supporta la geolocalizzazione.',true);return}
+    btn.disabled=true;btn.textContent='⏳ Cerco il GPS…';setStatus('Rilevo la posizione…');
+    navigator.geolocation.getCurrentPosition(function(g){
+      pos={lat:g.coords.latitude,lon:g.coords.longitude};
+      $('lat').textContent=pos.lat.toFixed(5);$('lon').textContent=pos.lon.toFixed(5);
+      $('meta').textContent='Precisione ±'+Math.round(g.coords.accuracy)+' m · '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+      search();
+    },function(err){
+      var m={1:'Permesso di posizione negato. Abilitalo nelle impostazioni del browser e riprova.',
+        2:'Posizione non disponibile. Controlla che il GPS sia attivo.',3:'Tempo scaduto nella ricerca del GPS. Riprova.'};
+      setStatus(m[err.code]||'Errore di geolocalizzazione.',true);
+      btn.disabled=false;btn.textContent='📍 Aggiorna Posizione';
+    },{enableHighAccuracy:true,timeout:20000,maximumAge:15000});
+  }
+
+  initMap();
+  if(!map)$('map').textContent='Mappa non disponibile (serve connessione).';
+  btn.addEventListener('click',update);
+  window.addEventListener('pagehide',stopSpeech);
+  update();
+})();
+</script>
+</body>
+</html>
