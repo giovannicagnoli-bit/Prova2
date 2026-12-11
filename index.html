@@ -45,6 +45,10 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
 .link{display:block;margin-top:12px;color:var(--earth);font-size:17px}
 .pin{width:36px;height:36px;border-radius:50%;background:var(--pri);color:#fff;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);font:500 19px/30px "Inter",system-ui,sans-serif;text-align:center}
 .me{width:22px;height:22px;border-radius:50%;background:#2d7fb8;border:4px solid #fff;box-shadow:0 0 0 3px rgba(45,127,184,.4)}
+.sec{font-size:25px;font-weight:500;color:var(--pri);margin:30px 0 6px}
+.sub{font-size:19px;font-weight:500;color:var(--earth);margin:22px 0 0}
+.ic{font-size:28px;flex:none;line-height:1.1}
+.when{display:inline-block;background:#efe3d3;color:var(--earth);border-radius:12px;padding:3px 12px;font-size:18px;margin:0 6px 6px 0}
 .btn-hist{background:var(--pri2);color:var(--pri);border:2px solid var(--line);font-size:22px;margin-top:10px}
 .hist{margin-top:12px;border-top:2px solid var(--line);padding-top:12px}
 .hist .txt{max-height:300px;overflow-y:auto;padding-right:6px;font-size:19px;color:#2c3828;-webkit-overflow-scrolling:touch}
@@ -79,7 +83,16 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
 <div class="status" id="status" role="status"></div>
 <main id="results"></main>
 
-<p class="foot">Dati e storia: Wikipedia in italiano · Mappa: OpenStreetMap · Voce: sintesi vocale del browser.</p>
+<section class="evsec">
+  <h2 class="sec">📜 Eventi nella storia</h2>
+  <div class="lbl">Raggio di ricerca eventi</div>
+  <div class="seg" id="segEv"></div>
+  <button class="btn-main" id="evBtn">⚔️ Cerca eventi storici qui</button>
+  <div class="status" id="evStatus" role="status"></div>
+  <div id="events"></div>
+</section>
+
+<p class="foot">Dati: Wikipedia e Wikidata · Mappa: OpenStreetMap · Voce: sintesi vocale del browser.</p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -88,13 +101,13 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
   var btn=$('refresh'),statusEl=$('status'),results=$('results');
   var synth=window.speechSynthesis,currentBtn=null,voice=null;
   var RADII=[1000,3000,5000,10000],COUNTS=[3,5,10];
-  var cfg={r:5000,n:5},pos=null,map=null,layer=null,markers=[];
-  try{var s=JSON.parse(localStorage.getItem('cg')||'{}');if(RADII.indexOf(s.r)>-1)cfg.r=s.r;if(COUNTS.indexOf(s.n)>-1)cfg.n=s.n}catch(e){}
+  var EV=[10,25,50],cfg={r:5000,n:5,e:25},pos=null,map=null,layer=null,evLayer=null,markers=[];
+  try{var s=JSON.parse(localStorage.getItem('cg')||'{}');if(RADII.indexOf(s.r)>-1)cfg.r=s.r;if(COUNTS.indexOf(s.n)>-1)cfg.n=s.n;if(EV.indexOf(s.e)>-1)cfg.e=s.e}catch(e){}
   function save(){try{localStorage.setItem('cg',JSON.stringify(cfg))}catch(e){}}
   function setStatus(m,err){statusEl.textContent=m||'';statusEl.className='status'+(err?' err':'')}
 
   /* ---------- Opzioni ---------- */
-  function seg(el,vals,key,fmt){
+  function seg(el,vals,key,fmt,noSearch){
     el.innerHTML='';
     vals.forEach(function(v){
       var b=document.createElement('button');b.textContent=fmt(v);
@@ -103,20 +116,21 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
         cfg[key]=v;save();
         [].forEach.call(el.children,function(x){x.setAttribute('aria-pressed','false')});
         b.setAttribute('aria-pressed','true');
-        if(pos)search();
+        if(pos&&!noSearch)search();
       });
       el.appendChild(b);
     });
   }
   seg($('segRadius'),RADII,'r',function(v){return v/1000+' km'});
   seg($('segCount'),COUNTS,'n',function(v){return v});
+  seg($('segEv'),EV,'e',function(v){return v+' km'},true);
 
   /* ---------- Mappa ---------- */
   function initMap(){
     if(map||typeof L==='undefined')return;
     map=L.map('map',{zoomControl:true}).setView([42.5,12.5],6);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
-    layer=L.layerGroup().addTo(map);
+    layer=L.layerGroup().addTo(map);evLayer=L.layerGroup().addTo(map);
   }
   function drawMap(places){
     if(!map)return;
@@ -243,8 +257,114 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
       .then(function(){hb.disabled=false});
   }
 
+  /* ---------- Eventi storici ---------- */
+  var lastPlaces=[];
+  var EVC={Q178561:['⚔️','Battaglia'],Q188055:['🏰','Assedio'],Q198:['⚔️','Guerra'],Q350604:['⚔️','Conflitto armato'],
+    Q645883:['🪖','Operazione militare'],Q3199915:['🕯️','Massacro'],Q8068:['🌊','Alluvione'],Q7944:['🏚️','Terremoto'],
+    Q8065:['🌪️','Catastrofe naturale'],Q3839081:['⚠️','Disastro'],Q2223653:['💥','Attentato']};
+  function evStatus(m,err){var e=$('evStatus');e.textContent=m||'';e.className='status'+(err?' err':'')}
+  function fmtYear(y){return y==null?'data n.d.':(y<0?(-y)+' a.C.':String(y))}
+  function sparql(lat,lon,km){
+    var q='SELECT ?item ?itemLabel ?itemDescription ?coord ?time ?class ?article WHERE{'
+      +'SERVICE wikibase:around{?item wdt:P625 ?coord. bd:serviceParam wikibase:center "Point('+lon+' '+lat+')"^^geo:wktLiteral. bd:serviceParam wikibase:radius "'+km+'".}'
+      +'VALUES ?class{'+Object.keys(EVC).map(function(k){return 'wd:'+k}).join(' ')+'}'
+      +'?item wdt:P31 ?class.'
+      +'?article schema:about ?item;schema:isPartOf <https://it.wikipedia.org/>.'
+      +'OPTIONAL{?item wdt:P585 ?pit}OPTIONAL{?item wdt:P580 ?st}BIND(COALESCE(?pit,?st) AS ?time)'
+      +'SERVICE wikibase:label{bd:serviceParam wikibase:language "it,en".}}LIMIT 200';
+    var ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},35000);
+    return fetch('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(q),{signal:ctl.signal})
+      .then(function(r){clearTimeout(to);if(!r.ok)throw new Error('http');return r.json()})
+      .then(function(j){
+        var seen={},out=[];
+        j.results.bindings.forEach(function(b){
+          var id=b.item.value;if(seen[id])return;seen[id]=1;
+          var title=b.itemLabel?b.itemLabel.value:'';if(!title||/^Q\d+$/.test(title))return;
+          var m=/Point\(([-\d.eE]+) ([-\d.eE]+)\)/.exec(b.coord.value);
+          var tm=b.time&&/^(-?)0*(\d+)-/.exec(b.time.value);
+          var yr=tm?(tm[1]?-1:1)*parseInt(tm[2],10):null;
+          var art=decodeURIComponent((b.article.value.split('/wiki/')[1]||'')).replace(/_/g,' ');
+          out.push({title:title,desc:b.itemDescription?b.itemDescription.value:'',cls:b.class.value.split('/').pop(),year:yr,
+            lat:m?+m[2]:null,lon:m?+m[1]:null,dist:m?hav(lat,lon,+m[2],+m[1]):Infinity,wiki:art});
+        });
+        out.sort(function(a,b){if(a.year==null)return b.year==null?0:1;if(b.year==null)return -1;return a.year-b.year});
+        return out;
+      });
+  }
+  function searchRefs(names){
+    return Promise.all(names.map(function(n){
+      var q='"'+n+'" (battaglia OR assedio OR alluvione OR terremoto OR guerra OR saccheggio OR distrutto)';
+      return getJSON(API+'&action=query&list=search&srnamespace=0&srlimit=4&srprop=snippet&srsearch='+encodeURIComponent(q))
+        .then(function(j){return ((j.query&&j.query.search)||[]).map(function(x){
+          return{title:x.title,wiki:x.title,desc:new DOMParser().parseFromString(x.snippet,'text/html').body.textContent,via:n};
+        })}).catch(function(){return[]});
+    })).then(function(a){return[].concat.apply([],a)});
+  }
+  function getExtract(title){
+    return getJSON(API+'&action=query&prop=extracts&exintro=1&explaintext=1&titles='+encodeURIComponent(title))
+      .then(function(j){var pg=j.query.pages[0];return(pg&&pg.extract||'').trim()});
+  }
+  function evCard(e){
+    var info=EVC[e.cls],card=document.createElement('article');card.className='card';
+    var h=document.createElement('h2'),ic=document.createElement('span');ic.className='ic';ic.textContent=info?info[0]:'📜';
+    var t=document.createElement('span');t.textContent=e.title;h.append(ic,t);card.appendChild(h);
+    var chips=document.createElement('div');
+    function chip(c,txt,cl){var x=document.createElement('span');x.className=cl;x.textContent=txt;chips.appendChild(x)}
+    if(info)chip(0,info[1],'when');
+    if(e.cls)chip(0,'📅 '+fmtYear(e.year),'when');
+    if(isFinite(e.dist))chip(0,'📏 '+fmtDist(e.dist),'dist');
+    if(e.via)chip(0,'da «'+e.via+'»','when');
+    card.appendChild(chips);
+    var para=document.createElement('p');para.textContent=e.desc?short(e.desc,300):'';card.appendChild(para);
+    var lb=document.createElement('button');lb.className='btn-listen';lb.dataset.label='🔊 Ascolta';lb.textContent=lb.dataset.label;
+    var cache=null;
+    lb.addEventListener('click',function(){
+      var when=e.cls?(', '+fmtYear(e.year)):'';
+      if(currentBtn===lb){stopSpeech();return}
+      if(cache!==null){speak(e.title+when,cache,lb);return}
+      lb.disabled=true;lb.textContent='⏳ Carico…';
+      getExtract(e.wiki||e.title).then(function(x){
+        cache=short(x||e.desc||'Nessuna descrizione disponibile.',1600);
+        para.textContent=short(cache,600);
+      }).catch(function(){cache=e.desc||'Descrizione non disponibile.'})
+        .then(function(){lb.disabled=false;lb.textContent=lb.dataset.label;speak(e.title+when,cache,lb)});
+    });
+    card.appendChild(lb);
+    var a=document.createElement('a');a.className='link';a.target='_blank';a.rel='noopener';
+    a.href='https://it.wikipedia.org/wiki/'+encodeURIComponent((e.wiki||e.title).replace(/ /g,'_'));a.textContent='Leggi su Wikipedia ›';
+    card.appendChild(a);return card;
+  }
+  function loadEvents(){
+    if(!pos){evStatus('Prima rileva la posizione con «Aggiorna Posizione».',true);return}
+    stopSpeech();var b=$('evBtn'),box=$('events');
+    b.disabled=true;b.textContent='⏳ Cerco nella storia…';box.innerHTML='';evStatus('Interrogo Wikidata e Wikipedia… può richiedere qualche secondo.');
+    var failed=false;
+    var names=lastPlaces.slice(0,3).map(function(p){return p.title.replace(/\s*\(.*\)/,'')});
+    Promise.all([sparql(pos.lat,pos.lon,cfg.e).catch(function(){failed=true;return[]}),searchRefs(names)]).then(function(r){
+      var ev=r[0],refs=r[1],known={};
+      ev.forEach(function(e){known[e.title]=1;known[e.wiki]=1});
+      var seenR={};refs=refs.filter(function(x){if(known[x.title]||seenR[x.title])return false;seenR[x.title]=1;return true}).slice(0,8);
+      if(evLayer){evLayer.clearLayers();ev.forEach(function(e){
+        if(e.lat==null)return;
+        L.circleMarker([e.lat,e.lon],{radius:9,color:'#fff',weight:2,fillColor:'#b4492f',fillOpacity:.95}).bindPopup(e.title+' ('+fmtYear(e.year)+')').addTo(evLayer);
+      })}
+      if(ev.length){
+        evStatus('Trovati '+ev.length+' eventi entro '+cfg.e+' km, in ordine cronologico.');
+        ev.forEach(function(e){box.appendChild(evCard(e))});
+      }else{
+        evStatus(failed?'Eventi geolocalizzati non disponibili ora (Wikidata non risponde). Mostro solo i riferimenti dalle voci dei luoghi vicini.'
+          :'Nessun evento geolocalizzato trovato entro '+cfg.e+' km. Prova ad aumentare il raggio.',failed);
+      }
+      if(refs.length){
+        var h=document.createElement('div');h.className='sub';h.textContent='Altri riferimenti storici nei luoghi vicini';box.appendChild(h);
+        refs.forEach(function(e){box.appendChild(evCard(e))});
+      }
+    }).catch(function(){evStatus('Impossibile completare la ricerca. Controlla la connessione.',true)})
+      .then(function(){b.disabled=false;b.textContent='⚔️ Cerca eventi storici qui'});
+  }
+
   function render(places){
-    results.innerHTML='';
+    lastPlaces=places;results.innerHTML='';
     if(!places.length){setStatus('Nessun luogo trovato entro '+cfg.r/1000+' km. Prova ad aumentare il raggio.');drawMap([]);return}
     setStatus('');
     places.forEach(function(p,i){
@@ -292,6 +412,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
     btn.disabled=true;btn.textContent='⏳ Cerco il GPS…';setStatus('Rilevo la posizione…');
     navigator.geolocation.getCurrentPosition(function(g){
       pos={lat:g.coords.latitude,lon:g.coords.longitude};
+      $('events').innerHTML='';$('evStatus').textContent='';$('evStatus').className='status';if(evLayer)evLayer.clearLayers();
       $('lat').textContent=pos.lat.toFixed(5);$('lon').textContent=pos.lon.toFixed(5);
       $('meta').textContent='Precisione ±'+Math.round(g.coords.accuracy)+' m · '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
       search();
@@ -306,6 +427,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
   initMap();
   if(!map)$('map').textContent='Mappa non disponibile (serve connessione).';
   btn.addEventListener('click',update);
+  $('evBtn').addEventListener('click',loadEvents);
   window.addEventListener('pagehide',stopSpeech);
   update();
 })();
