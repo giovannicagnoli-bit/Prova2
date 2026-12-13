@@ -84,6 +84,14 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
 <main id="results"></main>
 
 <section class="evsec">
+  <h2 class="sec">🧭 Guida dell’area</h2>
+  <div class="meta">Territorio, vini, tradizioni e produttori attorno a te. Usa il raggio dei luoghi scelto sopra.</div>
+  <button class="btn-main" id="gBtn">🍇 Prepara la guida dell’area</button>
+  <div class="status" id="gStatus" role="status"></div>
+  <div id="guide"></div>
+</section>
+
+<section class="evsec">
   <h2 class="sec">📜 Eventi nella storia</h2>
   <div class="lbl">Raggio di ricerca eventi</div>
   <div class="seg" id="segEv"></div>
@@ -92,7 +100,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
   <div id="events"></div>
 </section>
 
-<p class="foot">Dati: Wikipedia e Wikidata · Mappa: OpenStreetMap · Voce: sintesi vocale del browser.</p>
+<p class="foot">Dati: Wikipedia, Wikidata, Wikivoyage e OpenStreetMap · Mappa: OpenStreetMap · Voce: sintesi vocale del browser.</p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -101,7 +109,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
   var btn=$('refresh'),statusEl=$('status'),results=$('results');
   var synth=window.speechSynthesis,currentBtn=null,voice=null;
   var RADII=[1000,3000,5000,10000],COUNTS=[3,5,10];
-  var EV=[10,25,50],cfg={r:5000,n:5,e:25},pos=null,map=null,layer=null,evLayer=null,markers=[];
+  var EV=[10,25,50],cfg={r:5000,n:5,e:25},pos=null,map=null,layer=null,evLayer=null,guideLayer=null,markers=[];
   try{var s=JSON.parse(localStorage.getItem('cg')||'{}');if(RADII.indexOf(s.r)>-1)cfg.r=s.r;if(COUNTS.indexOf(s.n)>-1)cfg.n=s.n;if(EV.indexOf(s.e)>-1)cfg.e=s.e}catch(e){}
   function save(){try{localStorage.setItem('cg',JSON.stringify(cfg))}catch(e){}}
   function setStatus(m,err){statusEl.textContent=m||'';statusEl.className='status'+(err?' err':'')}
@@ -130,7 +138,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
     if(map||typeof L==='undefined')return;
     map=L.map('map',{zoomControl:true}).setView([42.5,12.5],6);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
-    layer=L.layerGroup().addTo(map);evLayer=L.layerGroup().addTo(map);
+    layer=L.layerGroup().addTo(map);evLayer=L.layerGroup().addTo(map);guideLayer=L.layerGroup().addTo(map);
   }
   function drawMap(places){
     if(!map)return;
@@ -300,8 +308,9 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
         })}).catch(function(){return[]});
     })).then(function(a){return[].concat.apply([],a)});
   }
-  function getExtract(title){
-    return getJSON(API+'&action=query&prop=extracts&exintro=1&explaintext=1&titles='+encodeURIComponent(title))
+  var APIV='https://it.wikivoyage.org/w/api.php?format=json&formatversion=2&origin=*&redirects=1';
+  function getExtract(title,site){
+    return getJSON((site==='voyage'?APIV:API)+'&action=query&prop=extracts&exintro=1&explaintext=1&titles='+encodeURIComponent(title))
       .then(function(j){var pg=j.query.pages[0];return(pg&&pg.extract||'').trim()});
   }
   function evCard(e){
@@ -323,7 +332,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
       if(currentBtn===lb){stopSpeech();return}
       if(cache!==null){speak(e.title+when,cache,lb);return}
       lb.disabled=true;lb.textContent='⏳ Carico…';
-      getExtract(e.wiki||e.title).then(function(x){
+      getExtract(e.wiki||e.title,e.site).then(function(x){
         cache=short(x||e.desc||'Nessuna descrizione disponibile.',1600);
         para.textContent=short(cache,600);
       }).catch(function(){cache=e.desc||'Descrizione non disponibile.'})
@@ -331,7 +340,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
     });
     card.appendChild(lb);
     var a=document.createElement('a');a.className='link';a.target='_blank';a.rel='noopener';
-    a.href='https://it.wikipedia.org/wiki/'+encodeURIComponent((e.wiki||e.title).replace(/ /g,'_'));a.textContent='Leggi su Wikipedia ›';
+    a.href=(e.site==='voyage'?'https://it.wikivoyage.org/wiki/':'https://it.wikipedia.org/wiki/')+encodeURIComponent((e.wiki||e.title).replace(/ /g,'_'));a.textContent='Leggi su '+(e.site==='voyage'?'Wikivoyage':'Wikipedia')+' ›';
     card.appendChild(a);return card;
   }
   function loadEvents(){
@@ -361,6 +370,138 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
       }
     }).catch(function(){evStatus('Impossibile completare la ricerca. Controlla la connessione.',true)})
       .then(function(){b.disabled=false;b.textContent='⚔️ Cerca eventi storici qui'});
+  }
+
+  /* ---------- Territorio e sapori (per scheda) ---------- */
+  function parseSection(pageid,idx){
+    return getJSON(API+'&action=parse&prop=text&disabletoc=1&pageid='+pageid+'&section='+idx).then(function(k){
+      var doc=new DOMParser().parseFromString(k.parse.text,'text/html');
+      doc.querySelectorAll('.mw-editsection,sup,style,table,figure,.thumb,.navbox,.noprint,.hatnote,.mw-empty-elt').forEach(function(n){n.remove()});
+      var blocks=[];
+      doc.querySelectorAll('h2,h3,h4,h5,h6,p,li').forEach(function(n){
+        var t=n.textContent.replace(/\[\s*\d+\s*\]/g,'').replace(/\s+/g,' ').trim();
+        if(t.length>1)blocks.push({h:/^H\d$/.test(n.tagName),t:t});
+      });
+      return blocks;
+    });
+  }
+  function fetchTerritory(pageid){
+    var re=/territorio|geografi|economia|enogastronom|gastronom|cucina|prodotti|vino|vini|viticol|agricolt|cultura|tradizion|eventi|fiere|manifestazion|folklore|turismo|da vedere|monumenti|luoghi di interesse/i;
+    return getJSON(API+'&action=parse&prop=sections&pageid='+pageid).then(function(j){
+      var secs=((j.parse&&j.parse.sections)||[]).filter(function(x){return x.toclevel===1&&re.test(x.line.replace(/<[^>]+>/g,''))}).slice(0,3);
+      if(!secs.length)return null;
+      return Promise.all(secs.map(function(x){
+        return parseSection(pageid,x.index).then(function(b){
+          if(b.length&&b[0].h)b.shift();
+          return[{h:true,t:x.line.replace(/<[^>]+>/g,'')}].concat(b);
+        });
+      })).then(function(a){return[].concat.apply([],a)});
+    });
+  }
+  function toggleTerritory(p,card,tb){
+    var box=card.querySelector('.terr');
+    if(box){box.hidden=!box.hidden;tb.textContent=box.hidden?'🍇 Territorio e sapori':'🍇 Nascondi territorio';if(box.hidden)stopSpeech();return}
+    tb.disabled=true;tb.textContent='⏳ Cerco il territorio…';
+    fetchTerritory(p.pageid).then(function(blocks){
+      box=document.createElement('div');box.className='hist terr';
+      if(!blocks||!blocks.length){
+        var n=document.createElement('p');n.className='none';n.textContent='Nessuna sezione su territorio, economia o tradizioni per questo luogo.';box.appendChild(n);
+      }else{
+        var txt=document.createElement('div');txt.className='txt';var spoken=[];
+        blocks.forEach(function(b){
+          var el=document.createElement(b.h?'h3':'p');el.textContent=b.t;txt.appendChild(el);spoken.push(b.h?b.t+'.':b.t);
+        });
+        var lb=document.createElement('button');lb.className='btn-listen';lb.dataset.label='🔊 Ascolta il territorio';lb.textContent=lb.dataset.label;
+        var full=short(spoken.join(' '),4500);
+        lb.addEventListener('click',function(){speak('Territorio di '+p.title,full,lb)});
+        box.append(txt,lb);
+      }
+      card.appendChild(box);tb.textContent='🍇 Nascondi territorio';
+    }).catch(function(){setStatus('Impossibile caricare il territorio. Controlla la connessione.',true);tb.textContent='🍇 Territorio e sapori'})
+      .then(function(){tb.disabled=false});
+  }
+
+  /* ---------- Guida dell'area ---------- */
+  function gStatus(m,err){var e=$('gStatus');e.textContent=m||'';e.className='status'+(err?' err':'')}
+  function voyage(lat,lon){
+    return getJSON(APIV+'&action=query&generator=geosearch&ggscoord='+lat+'%7C'+lon+'&ggsradius=10000&ggslimit=6&prop=extracts%7Ccoordinates&exintro=1&explaintext=1&exlimit=max&colimit=max')
+      .then(function(j){
+        var pages=(j.query&&j.query.pages)||[];
+        return pages.map(function(pg){
+          var c=pg.coordinates&&pg.coordinates[0];
+          return{title:pg.title,wiki:pg.title,site:'voyage',desc:(pg.extract||'').trim(),dist:c?hav(lat,lon,c.lat,c.lon):Infinity};
+        }).sort(function(a,b){return a.dist-b.dist});
+      });
+  }
+  function areaRefs(names){
+    var terms='(vino OR vini OR vitigni OR enogastronomia OR gastronomia OR "prodotti tipici" OR DOCG OR tartufo OR formaggio OR paesaggio OR UNESCO OR sagra)';
+    return Promise.all(names.map(function(n){
+      return getJSON(API+'&action=query&list=search&srnamespace=0&srlimit=6&srprop=snippet&srsearch='+encodeURIComponent('"'+n+'" '+terms))
+        .then(function(j){return((j.query&&j.query.search)||[]).filter(function(x){return x.title!==n}).map(function(x){
+          return{title:x.title,wiki:x.title,desc:new DOMParser().parseFromString(x.snippet,'text/html').body.textContent,via:n};
+        })}).catch(function(){return[]});
+    })).then(function(a){return[].concat.apply([],a)});
+  }
+  var PT={winery:['🍷','Cantina'],brewery:['🍺','Birrificio'],distillery:['🥃','Distilleria'],cheese_maker:['🧀','Caseificio'],
+    wine:['🍷','Enoteca'],cheese:['🧀','Formaggi'],farm:['🧺','Vendita diretta'],deli:['🧺','Gastronomia']};
+  function overpass(lat,lon,m){
+    var a='(around:'+m+','+lat+','+lon+')';
+    var q='[out:json][timeout:25];(nwr'+a+'["craft"~"^(winery|brewery|distillery|cheese_maker)$"];nwr'+a+'["shop"~"^(wine|cheese|farm|deli)$"];);out center tags 120;';
+    return getJSON('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q)).then(function(j){
+      var seen={},out=[];
+      (j.elements||[]).forEach(function(e){
+        var t=e.tags||{};if(!t.name)return;
+        var la=e.lat!=null?e.lat:(e.center&&e.center.lat),lo=e.lon!=null?e.lon:(e.center&&e.center.lon);
+        if(la==null)return;
+        var key=t.craft&&PT[t.craft]?t.craft:(t.shop&&PT[t.shop]?t.shop:null);if(!key)return;
+        var id=t.name+'|'+key;if(seen[id])return;seen[id]=1;
+        out.push({name:t.name,key:key,tags:t,lat:la,lon:lo,dist:hav(lat,lon,la,lo)});
+      });
+      out.sort(function(a,b){return a.dist-b.dist});return out.slice(0,15);
+    });
+  }
+  function producerCard(e){
+    var info=PT[e.key],t=e.tags,card=document.createElement('article');card.className='card';
+    var h=document.createElement('h2'),ic=document.createElement('span');ic.className='ic';ic.textContent=info[0];
+    var nm=document.createElement('span');nm.textContent=e.name;h.append(ic,nm);card.appendChild(h);
+    var chips=document.createElement('div');
+    [['when',info[1]],['dist','📏 '+fmtDist(e.dist)]].forEach(function(c){var x=document.createElement('span');x.className=c[0];x.textContent=c[1];chips.appendChild(x)});
+    card.appendChild(chips);
+    var addr=[t['addr:street'],t['addr:housenumber'],t['addr:city']].filter(Boolean).join(' ');
+    var oh=t.opening_hours;
+    if(addr||oh){var p=document.createElement('p');p.textContent=[addr,oh?'Orari: '+oh:''].filter(Boolean).join(' · ');card.appendChild(p)}
+    function link(href,txt){var a=document.createElement('a');a.className='link';a.target='_blank';a.rel='noopener';a.href=href;a.textContent=txt;card.appendChild(a)}
+    var ph=t.phone||t['contact:phone'];if(ph)link('tel:'+ph.replace(/[^\d+]/g,''),'📞 '+ph);
+    var web=t.website||t['contact:website'];if(web&&/^https?:\/\//i.test(web))link(web,'🌐 Sito web');
+    link('https://www.openstreetmap.org/?mlat='+e.lat+'&mlon='+e.lon+'#map=17/'+e.lat+'/'+e.lon,'🗺 Apri sulla mappa');
+    return card;
+  }
+  function loadGuide(){
+    if(!pos){gStatus('Prima rileva la posizione con «Aggiorna Posizione».',true);return}
+    stopSpeech();var b=$('gBtn'),box=$('guide');
+    b.disabled=true;b.textContent='⏳ Preparo la guida…';box.innerHTML='';gStatus('Raccolgo informazioni sull’area… può richiedere qualche secondo.');
+    var names=lastPlaces.slice(0,2).map(function(p){return p.title.replace(/\s*\(.*\)/,'')}),prodFail=false;
+    Promise.all([voyage(pos.lat,pos.lon).catch(function(){return[]}),areaRefs(names),
+      overpass(pos.lat,pos.lon,cfg.r).catch(function(){prodFail=true;return[]})]).then(function(r){
+      var vg=r[0],refs=r[1],prod=r[2],seen={};
+      vg.forEach(function(x){seen[x.title]=1});
+      refs=refs.filter(function(x){if(seen[x.title])return false;seen[x.title]=1;return true}).slice(0,10);
+      function sub(t){var d=document.createElement('div');d.className='sub';d.textContent=t;box.appendChild(d)}
+      if(vg.length){sub('Guide di viaggio (Wikivoyage)');vg.forEach(function(x){box.appendChild(evCard(x))})}
+      if(refs.length){sub('Territorio, vini e tradizioni');refs.forEach(function(x){box.appendChild(evCard(x))})}
+      if(prod.length){
+        sub('Produttori e botteghe entro '+cfg.r/1000+' km');prod.forEach(function(x){box.appendChild(producerCard(x))});
+        if(guideLayer){guideLayer.clearLayers();prod.forEach(function(x){
+          L.circleMarker([x.lat,x.lon],{radius:9,color:'#fff',weight:2,fillColor:'#7b2d4b',fillOpacity:.95}).bindPopup(x.name).addTo(guideLayer);
+        })}
+      }
+      if(vg.length||refs.length||prod.length){
+        gStatus(prodFail?'Elenco di produttori non disponibile ora (OpenStreetMap non risponde).':'',prodFail);
+      }else{
+        gStatus(prodFail?'Nessuna informazione disponibile ora. Controlla la connessione e riprova.':'Nessuna informazione trovata. Prova ad aumentare il raggio.',prodFail);
+      }
+    }).catch(function(){gStatus('Impossibile preparare la guida. Controlla la connessione.',true)})
+      .then(function(){b.disabled=false;b.textContent='🍇 Prepara la guida dell’area'});
   }
 
   function render(places){
@@ -393,7 +534,9 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
       a.href='https://it.wikipedia.org/?curid='+p.pageid;a.textContent='Leggi su Wikipedia ›';
       var hb=document.createElement('button');hb.className='btn-hist';hb.textContent='📜 Storia del luogo';
       hb.addEventListener('click',function(){toggleHistory(p,card,hb)});
-      card.append(h,d,para,row,hb,a);results.appendChild(card);
+      var tb=document.createElement('button');tb.className='btn-hist';tb.textContent='🍇 Territorio e sapori';
+      tb.addEventListener('click',function(){toggleTerritory(p,card,tb)});
+      card.append(h,d,para,row,hb,tb,a);results.appendChild(card);
     });
     drawMap(places);
   }
@@ -413,6 +556,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
     navigator.geolocation.getCurrentPosition(function(g){
       pos={lat:g.coords.latitude,lon:g.coords.longitude};
       $('events').innerHTML='';$('evStatus').textContent='';$('evStatus').className='status';if(evLayer)evLayer.clearLayers();
+      $('guide').innerHTML='';$('gStatus').textContent='';$('gStatus').className='status';if(guideLayer)guideLayer.clearLayers();
       $('lat').textContent=pos.lat.toFixed(5);$('lon').textContent=pos.lon.toFixed(5);
       $('meta').textContent='Precisione ±'+Math.round(g.coords.accuracy)+' m · '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
       search();
@@ -428,6 +572,7 @@ button:focus-visible{outline:4px solid var(--earth);outline-offset:3px}
   if(!map)$('map').textContent='Mappa non disponibile (serve connessione).';
   btn.addEventListener('click',update);
   $('evBtn').addEventListener('click',loadEvents);
+  $('gBtn').addEventListener('click',loadGuide);
   window.addEventListener('pagehide',stopSpeech);
   update();
 })();
